@@ -358,9 +358,11 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_STOCK);
     }
 
-    // 1b. Screen-aware WALT frame-pacing for 120Hz rhythm/action games:
-    //     Prevents Gold (policy3) & Prime (policy7) from dropping to 633 MHz
-    //     between 8.3ms VSync frames; resets cleanly to stock on screen OFF.
+    // 1b. Screen-aware WALT frame-pacing & top-app uclamp:
+    //     - Balanced: 8ms Gold hold + top-app uclamp.min=30 for butter-smooth 120Hz
+    //       app open/close/switch animations even under heavy multitasking.
+    //     - Performance / Pro Gamer: 12-20ms Gold+Prime hold + higher hispeed.
+    //     - Screen OFF: reset all holds & uclamp floor to 0 for 0 idle drain.
     if screen_on && matches!(profile, "pro_gamer" | "performance") {
         let hold_us = if profile == "pro_gamer" { "20000\n" } else { "12000\n" };
         write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", hold_us);
@@ -373,6 +375,19 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
             "/sys/devices/system/cpu/cpu7/core_ctl/min_cpus",
             if profile == "pro_gamer" { "1\n" } else { "0\n" },
         );
+        write_node(
+            "/dev/cpuctl/top-app/cpu.uclamp.min",
+            if profile == "pro_gamer" { "45\n" } else { "35\n" },
+        );
+    } else if screen_on && profile == "balanced" {
+        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "8000\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", "0\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load", "75\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load", "80\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1593600\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "1651200\n");
+        write_node("/sys/devices/system/cpu/cpu7/core_ctl/min_cpus", "0\n");
+        write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "30\n");
     } else {
         write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "0\n");
         write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", "0\n");
@@ -381,6 +396,7 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1190400\n");
         write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "1459200\n");
         write_node("/sys/devices/system/cpu/cpu7/core_ctl/min_cpus", "0\n");
+        write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "0\n");
     }
 
     // 2. Charging Control Speed (event-driven via cosmic-disp-mon, 0 wakeups):
@@ -462,42 +478,40 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
     apply_screen_dependent(state_val, crate::display_mon::is_screen_on());
 
     // 4. WALT & uclamp scheduling tuning (3-cluster SM8635 peridot values; 0 idle drain!)
+    //    Keep system-background on stock (0-7, uclamp.max=60) so WindowManager/ATM
+    //    app-launch transition workers never bottleneck on Little cores.
+    write_node("/dev/cpuctl/background/cpu.uclamp.max", "40\n");
+    write_node("/dev/cpuctl/system-background/cpu.uclamp.max", "60\n");
+    write_node("/dev/cpuset/system-background/cpus", "0-7\n");
+    write_node("/proc/sys/vm/page-cluster", "0\n");
+    write_node("/proc/sys/vm/swappiness", "60\n");
     match (profile, cpu_boost) {
         ("pro_gamer", _) => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "45\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "25\n");
-            write_node("/dev/cpuctl/background/cpu.uclamp.max", "30\n");
             write_node("/proc/sys/walt/sched_upmigrate", "50 65 80\n");
             write_node("/proc/sys/walt/sched_downmigrate", "35 50 65\n");
             write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
-            write_node("/proc/sys/vm/swappiness", "60\n");
         }
         ("performance", _) | (_, true) => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "30\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "15\n");
-            write_node("/dev/cpuctl/background/cpu.uclamp.max", "40\n");
             write_node("/proc/sys/walt/sched_upmigrate", "58 72 88\n");
             write_node("/proc/sys/walt/sched_downmigrate", "42 58 75\n");
             write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
         }
         ("battery", false) => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "0\n");
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "0\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "0\n");
-            write_node("/dev/cpuctl/background/cpu.uclamp.max", "25\n");
             write_node("/proc/sys/walt/sched_upmigrate", "80 90 95\n");
             write_node("/proc/sys/walt/sched_downmigrate", "65 75 85\n");
             write_node("/proc/sys/walt/sched_conservative_pl", "1\n");
         }
         _ => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "20\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "10\n");
-            write_node("/dev/cpuctl/background/cpu.uclamp.max", "40\n");
-            write_node("/proc/sys/walt/sched_upmigrate", "65 80 95\n");
-            write_node("/proc/sys/walt/sched_downmigrate", "50 65 85\n");
+            write_node("/proc/sys/walt/sched_upmigrate", "60 75 90\n");
+            write_node("/proc/sys/walt/sched_downmigrate", "45 60 80\n");
             write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
         }
     }
