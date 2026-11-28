@@ -1,0 +1,21 @@
+[package]
+name = "kave_cosmic_hal"
+version = "0.1.0"
+edition = "2021"
+description = "AIDL HAL service (vendor.hoshikv.cosmic.ICosmic/default) for Kave Cosmic"
+license = "MIT"
+
+[[bin]]
+name = "kave-cosmic-hal"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

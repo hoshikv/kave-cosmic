@@ -1,0 +1,6 @@
+service vendor.hoshikv.cosmic-service /odm/bin/hw/vendor.hoshikv.cosmic-service
+    interface aidl vendor.hoshikv.cosmic.ICosmic/default
+    class hal
+    user root
+    group root system input
+    capabilities SYS_NICE

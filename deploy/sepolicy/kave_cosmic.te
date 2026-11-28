@@ -1,0 +1,12 @@
+# Reference SELinux policy if enforcing mode is enabled later
+type hal_kave_cosmic, domain;
+type hal_kave_cosmic_exec, exec_type, vendor_file_type, file_type;
+type hal_kave_cosmic_service, service_manager_type;
+
+init_daemon_domain(hal_kave_cosmic)
+binder_use(hal_kave_cosmic)
+add_service(hal_kave_cosmic, hal_kave_cosmic_service)
+
+# Allow priv_app (Kave Cosmic in /system_ext/priv-app) to call ICosmic AIDL
+allow priv_app hal_kave_cosmic_service:service_manager find;
+binder_call(priv_app, hal_kave_cosmic)
