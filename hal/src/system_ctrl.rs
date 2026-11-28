@@ -302,19 +302,23 @@ fn apply_refresh_rate(mode: &str) {
     }
     match mode {
         "hz60" => {
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "2");
             put_setting("system", "min_refresh_rate", "60.0");
             put_setting("system", "peak_refresh_rate", "60.0");
         }
         "hz90" => {
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "3");
             put_setting("system", "min_refresh_rate", "90.0");
             put_setting("system", "peak_refresh_rate", "90.0");
         }
         "hz120" => {
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "3");
             put_setting("system", "min_refresh_rate", "120.0");
             put_setting("system", "peak_refresh_rate", "120.0");
         }
         _ => {
             // Auto: allow DisplayManager + kave-thermalized idle_fps (60..120Hz)
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "3");
             put_setting("system", "min_refresh_rate", "0.0");
             put_setting("system", "peak_refresh_rate", "120.00001");
         }
