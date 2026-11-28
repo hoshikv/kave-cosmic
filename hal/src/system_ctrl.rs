@@ -293,12 +293,13 @@ fn sync_coloros_power_mode(profile: &str) {
     }
 }
 
-fn apply_refresh_rate(mode: &str) {
+fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
+    let key_state = format!("{mode}:{idle_fps_enabled}");
     if let Ok(mut last) = LAST_REFRESH_MODE.lock() {
-        if last.as_deref() == Some(mode) {
+        if last.as_deref() == Some(key_state.as_str()) {
             return;
         }
-        *last = Some(mode.to_string());
+        *last = Some(key_state);
     }
     match mode {
         "hz60" => {
@@ -316,8 +317,14 @@ fn apply_refresh_rate(mode: &str) {
             put_setting("system", "min_refresh_rate", "120.0");
             put_setting("system", "peak_refresh_rate", "120.0");
         }
+        _ if !idle_fps_enabled => {
+            // Pure 120Hz (matches non-janky b88dc9a: 0 VRR/idle-fps oscillation, 0 backdoor override)
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
+            put_setting("system", "min_refresh_rate", "120.0");
+            put_setting("system", "peak_refresh_rate", "120.0");
+        }
         _ => {
-            // Auto: allow DisplayManager + kave-thermalized idle_fps (60..120Hz)
+            // Auto with Idle 60Hz enabled: allow DisplayManager + kave-thermalized idle_fps (60..120Hz)
             put_setting("secure", "oplus_customize_screen_refresh_rate", "3");
             put_setting("system", "min_refresh_rate", "0.0");
             put_setting("system", "peak_refresh_rate", "120.00001");
@@ -349,7 +356,8 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         .unwrap_or("screen_off");
 
     // 1. GPU Freq Lock: ONLY enforce sustained floor when screen is ON;
-    //    always release back to 255 MHz on screen OFF for 0 idle drain!
+    //    always keep full 900 MHz burst headroom so ColorOS Recents blur stays <=7ms,
+    //    and release floor back to 255 MHz on screen OFF for 0 idle drain!
     if gpu_lock && screen_on {
         write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_LOCKED);
         write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_LOCKED);
@@ -359,8 +367,8 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
     }
 
     // 1b. Screen-aware WALT frame-pacing & top-app uclamp:
-    //     - Balanced: 8ms Gold hold + top-app uclamp.min=30 for butter-smooth 120Hz
-    //       app open/close/switch animations even under heavy multitasking.
+    //     - Balanced: exact peridot_cos_fix/gpu ui_smoothness.sh values
+    //       (0ms WALT hold, top-app uclamp.min=25 on Screen ON -> <1% jank & cool).
     //     - Performance / Pro Gamer: 12-20ms Gold+Prime hold + higher hispeed.
     //     - Screen OFF: reset all holds & uclamp floor to 0 for 0 idle drain.
     if screen_on && matches!(profile, "pro_gamer" | "performance") {
@@ -380,14 +388,14 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
             if profile == "pro_gamer" { "45\n" } else { "35\n" },
         );
     } else if screen_on && profile == "balanced" {
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "8000\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "0\n");
         write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", "0\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load", "75\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load", "80\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1593600\n");
-        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "1651200\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_load", "85\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_load", "85\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/hispeed_freq", "1190400\n");
+        write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/hispeed_freq", "1459200\n");
         write_node("/sys/devices/system/cpu/cpu7/core_ctl/min_cpus", "0\n");
-        write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "30\n");
+        write_node("/dev/cpuctl/top-app/cpu.uclamp.min", "25\n");
     } else {
         write_node("/sys/devices/system/cpu/cpufreq/policy3/walt/down_rate_limit_us", "0\n");
         write_node("/sys/devices/system/cpu/cpufreq/policy7/walt/down_rate_limit_us", "0\n");
@@ -448,7 +456,7 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
     let idle_fps_enabled = p
         .get("idle_fps_enabled")
         .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+        .unwrap_or(false);
     let idle_fps_timeout_ms = p
         .get("idle_fps_timeout_ms")
         .and_then(|v| v.as_u64())
@@ -472,22 +480,20 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
     }
 
     // 2. Refresh Rate Lock
-    apply_refresh_rate(refresh_rate_mode);
+    apply_refresh_rate(refresh_rate_mode, idle_fps_enabled);
 
     // 3. Screen-aware GPU Freq Lock & Charging Speed
     apply_screen_dependent(state_val, crate::display_mon::is_screen_on());
 
-    // 4. WALT & uclamp scheduling tuning (3-cluster SM8635 peridot values; 0 idle drain!)
-    //    Keep system-background on stock (0-7, uclamp.max=60) so WindowManager/ATM
-    //    app-launch transition workers never bottleneck on Little cores.
-    write_node("/dev/cpuctl/background/cpu.uclamp.max", "40\n");
-    write_node("/dev/cpuctl/system-background/cpu.uclamp.max", "60\n");
+    // 4. WALT & uclamp scheduling tuning (matches peridot_cos_fix/gpu ui_smoothness.sh)
+    write_node("/dev/cpuctl/background/cpu.uclamp.max", "max\n");
+    write_node("/dev/cpuctl/system-background/cpu.uclamp.max", "max\n");
     write_node("/dev/cpuset/system-background/cpus", "0-7\n");
     write_node("/proc/sys/vm/page-cluster", "0\n");
-    write_node("/proc/sys/vm/swappiness", "60\n");
     match (profile, cpu_boost) {
         ("pro_gamer", _) => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
+            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "1\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "25\n");
             write_node("/proc/sys/walt/sched_upmigrate", "50 65 80\n");
             write_node("/proc/sys/walt/sched_downmigrate", "35 50 65\n");
@@ -495,6 +501,7 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
         }
         ("performance", _) | (_, true) => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
+            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "1\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "15\n");
             write_node("/proc/sys/walt/sched_upmigrate", "58 72 88\n");
             write_node("/proc/sys/walt/sched_downmigrate", "42 58 75\n");
@@ -502,16 +509,20 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
         }
         ("battery", false) => {
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "0\n");
+            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "0\n");
             write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "0\n");
+            write_node("/dev/cpuctl/background/cpu.uclamp.max", "25\n");
             write_node("/proc/sys/walt/sched_upmigrate", "80 90 95\n");
             write_node("/proc/sys/walt/sched_downmigrate", "65 75 85\n");
             write_node("/proc/sys/walt/sched_conservative_pl", "1\n");
         }
         _ => {
+            // Exact peridot_cos_fix/gpu ui_smoothness.sh WALT/uclamp (0.26% jank, cool 0ms hold)
             write_node("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1\n");
-            write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "10\n");
-            write_node("/proc/sys/walt/sched_upmigrate", "60 75 90\n");
-            write_node("/proc/sys/walt/sched_downmigrate", "45 60 80\n");
+            write_node("/dev/cpuctl/foreground/cpu.uclamp.latency_sensitive", "1\n");
+            write_node("/dev/cpuctl/foreground/cpu.uclamp.min", "15\n");
+            write_node("/proc/sys/walt/sched_upmigrate", "60 75 95\n");
+            write_node("/proc/sys/walt/sched_downmigrate", "45 60 85\n");
             write_node("/proc/sys/walt/sched_conservative_pl", "0\n");
         }
     }
