@@ -235,6 +235,7 @@ const CHARGE_CTRL_LIMIT_PATH: &str = "/sys/class/power_supply/battery/charge_con
 // Verified peridot Adreno KGSL devfreq nodes (zero force_* flags to avoid active/idle drain!)
 const GPU_MIN_FREQ_PATH: &str = "/sys/class/kgsl/kgsl-3d0/devfreq/min_freq";
 const GPU_MAX_FREQ_PATH: &str = "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq";
+const GPU_DEF_PWRLEVEL_PATH: &str = "/sys/class/kgsl/kgsl-3d0/default_pwrlevel";
 const GPU_MIN_FREQ_STOCK: &str = "255000000\n";
 const GPU_MAX_FREQ_STOCK: &str = "900000000\n";
 const GPU_MIN_FREQ_LOCKED: &str = "684000000\n";
@@ -361,9 +362,17 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
     if gpu_lock && screen_on {
         write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_LOCKED);
         write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_LOCKED);
+        write_node(GPU_DEF_PWRLEVEL_PATH, "6\n");
+    } else if screen_on {
+        write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_STOCK);
+        write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_STOCK);
+        // Wake GPU from slumber at 500 MHz (pwrlevel 8) instead of 255 MHz (10) to prevent
+        // first-frame blur/swipe ramp micro-hitches while still collapsing to 0 mW at idle.
+        write_node(GPU_DEF_PWRLEVEL_PATH, "8\n");
     } else {
         write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_STOCK);
         write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_STOCK);
+        write_node(GPU_DEF_PWRLEVEL_PATH, "10\n");
     }
 
     // 1b. Screen-aware WALT frame-pacing & top-app uclamp:
