@@ -161,9 +161,18 @@ struct HalRuntime {
 impl HalRuntime {
     fn new() -> Self {
         let touch = TouchDriver::new();
-        let state = system_ctrl::load_persisted_state()
+        let mut state = system_ctrl::load_persisted_state()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .unwrap_or_else(default_state_json);
+        // Always boot into Balanced profile (no stale Performance/Pro Gamer across reboots).
+        if let Some(prof) = state.get_mut("profiler").and_then(|v| v.as_object_mut()) {
+            prof.insert("profile".to_string(), Value::String("balanced".to_string()));
+            prof.insert("cpu_boost_enabled".to_string(), Value::Bool(false));
+            prof.insert("gpu_freq_lock_enabled".to_string(), Value::Bool(false));
+        }
+        if let Ok(serialized) = serde_json::to_string(&state) {
+            system_ctrl::persist_state(&serialized);
+        }
         system_ctrl::apply_touch_json(&touch, &state);
         system_ctrl::apply_profiler_json(&state);
         Self { state, touch }
@@ -319,6 +328,36 @@ fn main() {
                 }
             }
             std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+    // Re-sync ColorOS power mode once SettingsService is up after boot so stale
+    // high_performance_mode_on / gt_mode_state_setting never pulls profile back to Performance.
+    std::thread::spawn(|| {
+        for _ in 0..30 {
+            let boot_done = std::process::Command::new("/system/bin/getprop")
+                .arg("sys.boot_completed")
+                .output()
+                .ok()
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|s| s.trim() == "1")
+                .unwrap_or(false);
+            if boot_done {
+                let profile = runtime()
+                    .lock()
+                    .ok()
+                    .and_then(|g| {
+                        g.state
+                            .get("profiler")
+                            .and_then(|p| p.get("profile"))
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string())
+                    })
+                    .unwrap_or_else(|| "balanced".to_string());
+                if system_ctrl::sync_coloros_power_mode_force(&profile) {
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
     let Some(api) = init_binder_api() else {

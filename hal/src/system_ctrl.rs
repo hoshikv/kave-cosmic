@@ -241,13 +241,15 @@ const GPU_MAX_FREQ_STOCK: &str = "900000000\n";
 const GPU_MIN_FREQ_LOCKED: &str = "684000000\n";
 const GPU_MAX_FREQ_LOCKED: &str = "1000000000\n";
 
-fn put_setting(ns: &str, key: &str, val: &str) {
-    let _ = Command::new("/system/bin/cmd")
+fn put_setting(ns: &str, key: &str, val: &str) -> bool {
+    Command::new("/system/bin/cmd")
         .args(["settings", "put", ns, key, val])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 fn delete_setting(ns: &str, key: &str) {
@@ -259,48 +261,71 @@ fn delete_setting(ns: &str, key: &str) {
         .status();
 }
 
-fn set_power_save_mode(enable: bool) {
-    let _ = Command::new("/system/bin/cmd")
+fn set_power_save_mode(enable: bool) -> bool {
+    Command::new("/system/bin/cmd")
         .args(["power", "set-mode", if enable { "1" } else { "0" }])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn apply_coloros_power_mode_now(profile: &str) -> bool {
+    match profile {
+        "battery" => {
+            let a = put_setting("system", "high_performance_mode_on", "0");
+            let b = put_setting("system", "gt_mode_state_setting", "0");
+            let c = set_power_save_mode(true);
+            let d = put_setting("global", "low_power", "1");
+            a && b && c && d
+        }
+        "performance" => {
+            let a = set_power_save_mode(false);
+            let b = put_setting("global", "low_power", "0");
+            let c = put_setting("system", "gt_mode_state_setting", "0");
+            let d = put_setting("system", "high_performance_mode_on", "1");
+            a && b && c && d
+        }
+        "pro_gamer" => {
+            let a = set_power_save_mode(false);
+            let b = put_setting("global", "low_power", "0");
+            let c = put_setting("system", "high_performance_mode_on", "1");
+            let d = put_setting("system", "gt_mode_state_setting", "1");
+            a && b && c && d
+        }
+        _ => {
+            let a = set_power_save_mode(false);
+            let b = put_setting("global", "low_power", "0");
+            let c = put_setting("system", "high_performance_mode_on", "0");
+            let d = put_setting("system", "gt_mode_state_setting", "0");
+            a && b && c && d
+        }
+    }
 }
 
 fn sync_coloros_power_mode(profile: &str) {
-    if let Ok(mut last) = LAST_COLOROS_PROFILE.lock() {
+    if let Ok(last) = LAST_COLOROS_PROFILE.lock() {
         if last.as_deref() == Some(profile) {
             return;
         }
-        *last = Some(profile.to_string());
     }
-    match profile {
-        "battery" => {
-            put_setting("system", "high_performance_mode_on", "0");
-            put_setting("system", "gt_mode_state_setting", "0");
-            set_power_save_mode(true);
-            put_setting("global", "low_power", "1");
-        }
-        "performance" => {
-            set_power_save_mode(false);
-            put_setting("global", "low_power", "0");
-            put_setting("system", "gt_mode_state_setting", "0");
-            put_setting("system", "high_performance_mode_on", "1");
-        }
-        "pro_gamer" => {
-            set_power_save_mode(false);
-            put_setting("global", "low_power", "0");
-            put_setting("system", "high_performance_mode_on", "1");
-            put_setting("system", "gt_mode_state_setting", "1");
-        }
-        _ => {
-            set_power_save_mode(false);
-            put_setting("global", "low_power", "0");
-            put_setting("system", "high_performance_mode_on", "0");
-            put_setting("system", "gt_mode_state_setting", "0");
+    if apply_coloros_power_mode_now(profile) {
+        if let Ok(mut last) = LAST_COLOROS_PROFILE.lock() {
+            *last = Some(profile.to_string());
         }
     }
+}
+
+pub fn sync_coloros_power_mode_force(profile: &str) -> bool {
+    let ok = apply_coloros_power_mode_now(profile);
+    if ok {
+        if let Ok(mut last) = LAST_COLOROS_PROFILE.lock() {
+            *last = Some(profile.to_string());
+        }
+    }
+    ok
 }
 
 fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
