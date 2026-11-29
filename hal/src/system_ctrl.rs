@@ -250,6 +250,15 @@ fn put_setting(ns: &str, key: &str, val: &str) {
         .status();
 }
 
+fn delete_setting(ns: &str, key: &str) {
+    let _ = Command::new("/system/bin/cmd")
+        .args(["settings", "delete", ns, key])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 fn set_power_save_mode(enable: bool) {
     let _ = Command::new("/system/bin/cmd")
         .args(["power", "set-mode", if enable { "1" } else { "0" }])
@@ -314,14 +323,16 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
             put_setting("system", "peak_refresh_rate", "90.0");
         }
         "hz120" => {
+            // Exact b88dc9a gold pipeline: oplus_rr=0, min_refresh_rate=null (28.3ms ColorOS
+            // pipelined 120fps choreographer -> 0.00% ring jank), peak_refresh_rate=120.0.
             put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
-            put_setting("system", "min_refresh_rate", "120.0");
+            delete_setting("system", "min_refresh_rate");
             put_setting("system", "peak_refresh_rate", "120.0");
         }
         _ if !idle_fps_enabled => {
-            // Pure 120Hz (matches non-janky b88dc9a: 0 VRR/idle-fps oscillation, 0 backdoor override)
+            // Exact b88dc9a gold pipeline: oplus_rr=0, min_refresh_rate=null, peak_refresh_rate=120.0.
             put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
-            put_setting("system", "min_refresh_rate", "120.0");
+            delete_setting("system", "min_refresh_rate");
             put_setting("system", "peak_refresh_rate", "120.0");
         }
         _ => {
