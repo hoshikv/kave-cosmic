@@ -273,6 +273,7 @@ fn set_power_save_mode(enable: bool) -> bool {
 }
 
 fn apply_coloros_power_mode_now(profile: &str) -> bool {
+    let _ = put_setting("system", "high_performance_mode_on_when_shutdown", "0");
     match profile {
         "battery" => {
             let a = put_setting("system", "high_performance_mode_on", "0");

@@ -41,6 +41,7 @@ class MainActivity : FlutterActivity() {
     private fun writeColorOsPowerMode(mode: String): Boolean {
         val cr = applicationContext.contentResolver
         return try {
+            Settings.System.putInt(cr, "high_performance_mode_on_when_shutdown", 0)
             when (mode) {
                 "battery" -> {
                     Settings.Global.putInt(cr, "low_power", 1)
