@@ -496,7 +496,7 @@ pub fn apply_profiler_json(state_val: &serde_json::Value) {
     let idle_fps_enabled = p
         .get("idle_fps_enabled")
         .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+        .unwrap_or(true);
     let idle_fps_timeout_ms = p
         .get("idle_fps_timeout_ms")
         .and_then(|v| v.as_u64())

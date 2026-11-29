@@ -212,7 +212,7 @@ fn default_state_json() -> Value {
             "bypass_charging_enabled": false,
             "refresh_rate_mode": "auto",
             "thermal_sconfig": 0,
-            "idle_fps_enabled": false,
+            "idle_fps_enabled": true,
             "idle_fps_timeout_ms": 1500,
             "ram_tuning_enabled": true,
             "freezer_enabled": true,
