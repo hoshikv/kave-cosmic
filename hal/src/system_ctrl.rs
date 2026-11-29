@@ -314,7 +314,7 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
             put_setting("system", "peak_refresh_rate", "90.0");
         }
         "hz120" => {
-            put_setting("secure", "oplus_customize_screen_refresh_rate", "3");
+            put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
             put_setting("system", "min_refresh_rate", "120.0");
             put_setting("system", "peak_refresh_rate", "120.0");
         }
@@ -363,15 +363,10 @@ pub fn apply_screen_dependent(state_val: &serde_json::Value, screen_on: bool) {
         write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_LOCKED);
         write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_LOCKED);
         write_node(GPU_DEF_PWRLEVEL_PATH, "6\n");
-    } else if screen_on {
-        write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_STOCK);
-        write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_STOCK);
-        // Wake GPU from slumber at 500 MHz (pwrlevel 8) instead of 255 MHz (10) to prevent
-        // first-frame blur/swipe ramp micro-hitches while still collapsing to 0 mW at idle.
-        write_node(GPU_DEF_PWRLEVEL_PATH, "8\n");
     } else {
         write_node(GPU_MIN_FREQ_PATH, GPU_MIN_FREQ_STOCK);
         write_node(GPU_MAX_FREQ_PATH, GPU_MAX_FREQ_STOCK);
+        // Stock default_pwrlevel=10 (255 MHz) matching cool zero-jank b88dc9a baseline.
         write_node(GPU_DEF_PWRLEVEL_PATH, "10\n");
     }
 
