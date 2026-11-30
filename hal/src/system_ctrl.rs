@@ -355,17 +355,14 @@ fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
             delete_setting("system", "min_refresh_rate");
             put_setting("system", "peak_refresh_rate", "120.0");
         }
-        _ if !idle_fps_enabled => {
-            // Exact b88dc9a gold pipeline: oplus_rr=0, min_refresh_rate=null, peak_refresh_rate=120.0.
+        _ => {
+            // Keep gold 120Hz DisplayManager pipeline (oplus_rr=0, min_refresh_rate=null,
+            // peak_refresh_rate=120.0) even when Idle FPS Auto Drop is enabled, because
+            // kave-thermalized idle_fps drives 60Hz idle drops directly via SF mode 1035
+            // without letting DisplayManager randomly downclock mid-animation.
             put_setting("secure", "oplus_customize_screen_refresh_rate", "0");
             delete_setting("system", "min_refresh_rate");
             put_setting("system", "peak_refresh_rate", "120.0");
-        }
-        _ => {
-            // Auto with Idle 60Hz enabled: allow DisplayManager + kave-thermalized idle_fps (60..120Hz)
-            put_setting("secure", "oplus_customize_screen_refresh_rate", "3");
-            put_setting("system", "min_refresh_rate", "0.0");
-            put_setting("system", "peak_refresh_rate", "120.00001");
         }
     }
 }
