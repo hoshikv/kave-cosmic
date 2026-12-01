@@ -329,6 +329,33 @@ pub fn sync_coloros_power_mode_force(profile: &str) -> bool {
     ok
 }
 
+const PLAYSTORE_IDLE_MARKER: &str = "/data/vendor/kave_cosmic/.playstore_idle_tuned";
+
+pub fn restrict_play_store_idle() {
+    if std::path::Path::new(PLAYSTORE_IDLE_MARKER).exists() {
+        return;
+    }
+    let a = Command::new("/system/bin/cmd")
+        .args(["appops", "set", "com.android.vending", "RUN_ANY_IN_BACKGROUND", "ignore"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let b = Command::new("/system/bin/cmd")
+        .args(["appops", "set", "com.android.vending", "WAKE_LOCK", "ignore"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if a && b {
+        let _ = std::fs::write(PLAYSTORE_IDLE_MARKER, "1\n");
+    }
+}
+
 fn apply_refresh_rate(mode: &str, idle_fps_enabled: bool) {
     let key_state = format!("{mode}:{idle_fps_enabled}");
     if let Ok(mut last) = LAST_REFRESH_MODE.lock() {

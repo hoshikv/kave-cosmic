@@ -354,6 +354,7 @@ fn main() {
                     })
                     .unwrap_or_else(|| "balanced".to_string());
                 if system_ctrl::sync_coloros_power_mode_force(&profile) {
+                    system_ctrl::restrict_play_store_idle();
                     break;
                 }
             }
